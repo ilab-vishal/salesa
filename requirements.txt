@@ -1,0 +1,16 @@
+python-dotenv
+openai
+
+langchain
+langchain_community
+langchain-experimental==0.3.4
+langchain_openai==0.3.9
+langgraph==1.0.1
+
+elasticsearch==8.13.0
+lark # import Elasticsearch
+
+# Database
+sqlalchemy
+psycopg2-binary
+asyncpg

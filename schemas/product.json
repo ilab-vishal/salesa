@@ -1,0 +1,43 @@
+{
+  "id": 0,
+  "title": "",
+  "description": "",
+  "vendor": "",
+  "product_type": "",
+  "tags": "",
+  "product_variants": [
+    ""
+  ],
+  "product_url": "",
+  "status": "",
+  "options": [
+    {
+      "Product Option 1": [
+        "",
+        "",
+        ""
+      ],
+      "Product Option 2": [
+        "",
+        ""
+      ]
+    }
+  ],
+  "image": [],
+  "currency": "",
+  "variants": [
+    {
+      "id": 0,
+      "product_id": 0,
+      "sku": null,
+      "title": "",
+      "price": "0",
+      "inventory_policy": "",
+      "taxable": true,
+      "inventory_quantity": 0,
+      "old_inventory_quantity": 0,
+      "image_src": [],
+      "variant_url": ""
+    }
+  ]
+}
