@@ -167,11 +167,13 @@ def render_chat_page() -> None:
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
                 workflow = Workflow()
+                previous_state = st.session_state.get("last_agent_state")
                 result = workflow.run(
                     user_message=user_input,
                     chat_session_id=session_id,
                     catalog_index_name=catalog_idx,
                     description_index_name=desc_idx,
+                    previous_agent_state=previous_state,
                 )
             st.markdown(result["response"])
 

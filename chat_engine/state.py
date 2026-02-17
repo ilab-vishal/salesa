@@ -73,6 +73,9 @@ class AgentState(TypedDict):
     search_turn_count: int
     """Number of times Product Search has been delegated to in this turn (prevents loops)."""
 
+    conversation_turn_count: int
+    """Total number of agent turns in this conversation (prevents infinite loops)."""
+
 
 # ---------------------------------------------------------------------------
 # Scoped state helpers

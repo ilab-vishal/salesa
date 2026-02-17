@@ -66,7 +66,7 @@ def _route_main_agent(state: AgentState) -> str:
     If set → route to that specialist
     """
     current_agent = state.get("current_agent")
-    
+
     if current_agent == "product_search":
         return "product_search"
     elif current_agent == "product_qa":

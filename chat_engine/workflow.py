@@ -49,6 +49,7 @@ class Workflow:
         chat_session_id: str,
         catalog_index_name: str,
         description_index_name: str,
+        previous_agent_state: dict | None = None,
     ) -> dict[str, Any]:
         """Execute one full turn: load history -> run graph -> persist messages.
 
@@ -74,6 +75,8 @@ class Workflow:
         # 3. Load product schema
         product_schema = self._load_product_schema()
 
+        previous_agent_state = previous_agent_state or {}
+
         # 4. Build initial state
         initial_state = {
             "messages": history_messages,
@@ -82,16 +85,17 @@ class Workflow:
             "description_index_name": description_index_name,
             "rewritten_query": None,
             "product_schema": product_schema,
-            "search_results": [],
+            "search_results": list(previous_agent_state.get("search_results", [])),
             "search_debug": [],
-            "primary_product": None,
-            "cart": [],
+            "primary_product": previous_agent_state.get("primary_product"),
+            "cart": list(previous_agent_state.get("cart", [])),
             "current_agent": None,
             "agent_trace": [],
             "needs_human_review": False,
             "conversation_history": conversation_history,
             "user_message": user_message,
             "search_turn_count": 0,
+            "conversation_turn_count": 0,
         }
 
         # 5. Invoke the graph
