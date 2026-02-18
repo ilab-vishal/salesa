@@ -1,72 +1,67 @@
-"""Product Search node — finds products in Elasticsearch."""
+"""Product Search node - finds ~3 products and sets primary_product."""
 
 from __future__ import annotations
 
 import logging
-
-from langchain_core.messages import AIMessage, SystemMessage
-
-from config import get_llm_model
-from chat_engine.state import get_product_search_state
-from chat_engine.prompts import product_search_prompt
-from chat_engine.tools.product_search import (
-    load_product_schema,
-    search_products,
-    get_product_details,
-)
+from chat_engine.tools.product_search import search_products, load_product_schema
 
 logger = logging.getLogger(__name__)
 
-_PS_TOOLS = [load_product_schema, search_products, get_product_details]
-
 
 def product_search_node(state: dict) -> dict:
-    """Run the Product Search agent - execute hybrid search and return results.
-
-    This is a specialist agent with a single clear task:
-    1. Receive rewritten query from Manager
+    """Product Search specialist - finds products and sets primary_product.
+    
+    Simple flow:
+    1. Receive user's search intent
     2. Execute hybrid search (text + similarity + RRF)
-    3. Return ranked results to Manager
-
-    No LLM reasoning needed - just execute the search.
+    3. Return ~3 top results
+    4. Auto-set primary_product = results[0]
+    
+    No complex logic, just search and return.
     """
-    scoped = get_product_search_state(state)
-    trace_entry = "product_search"
-
-    rewritten_query = scoped.get("rewritten_query") or ""
-    catalog_index = scoped.get("catalog_index_name", "")
-    description_index = scoped.get("description_index_name", "")
-
-    logger.info(f"Product Search executing query: '{rewritten_query}'")
-
-
-    # Execute hybrid search directly
-    search_results: list[dict] = []
-    search_debug: list[dict] = []
-    primary_product = state.get("primary_product")
-
-    if rewritten_query:
+    user_message = state.get("user_message", "")
+    catalog_index = state.get("catalog_index_name", "")
+    description_index = state.get("description_index_name", "")
+    
+    logger.info(f"Product Search executing for: '{user_message}'")
+    
+    # Execute search
+    search_results = []
+    search_debug = []
+    primary_product = None
+    next_agent = None
+    bot_response = None
+    
+    if user_message:
         result = search_products.invoke({
-            "rewritten_query": rewritten_query,
+            "user_message": user_message,
             "catalog_index_name": catalog_index,
             "description_index_name": description_index,
         })
-        search_results = result.get("results", [])
+        search_results = result.get("results", [])[:3]  # Top 3 results
         search_debug = result.get("debug", [])
         
-        # Auto-set primary_product to top result
+        # Auto-set primary product to top result
         if search_results:
             primary_product = search_results[0]
-            logger.info(f"Product Search found {len(search_results)} results. Auto-set primary_product: {primary_product.get('title', 'N/A')}")
+            next_agent = "product_qa"  # Route to QA to present the product
+            logger.info(f"Found {len(search_results)} results. Primary: {primary_product.get('title', 'N/A')} → routing to QA")
         else:
-            logger.info("Product Search found no results")
+            # No results, let the response node inform the user
+            bot_response = (
+                "I couldn't find any matching products for your request. "
+                "Could you share a bit more detail, like brand, budget, or category?"
+            )
+            logger.info("No results found → routing to response with explanation")
     else:
-        logger.warning("Product Search called without a rewritten query")
-
+        logger.warning("Product Search called without user message")
+    
     return {
         "search_results": search_results,
         "search_debug": search_debug,
         "primary_product": primary_product,
-        "current_agent": None,  
-        "agent_trace": [trace_entry],
+
+        "current_agent": next_agent,
+        "bot_response": bot_response,
+        "agent_trace": ["product_search"],
     }

@@ -1,130 +1,102 @@
-"""Main agent node - LLM with tools for conversation and delegation."""
+"""Main agent node - greeter and router ONLY. NO product knowledge."""
 
 from __future__ import annotations
 
 import logging
-
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import HumanMessage, AIMessage
 
 from config import get_llm_model
-from chat_engine.prompts import manager_prompt
-from chat_engine.tools.manager import (
-    rewrite_product_query,
-    delegate_to_product_search,
-    delegate_to_cart,
-)
-from chat_engine.tools.product_context import (
-    query_product_field,
-)
+from chat_engine.prompts.main_agent import MAIN_AGENT_PROMPT
 
 logger = logging.getLogger(__name__)
 
-_HISTORY_WINDOW = 20
 
-# All tools available to the agent
-AGENT_TOOLS = [
-    rewrite_product_query,
-    delegate_to_product_search,
-    query_product_field,
-]
-
-
-def agent_node(state: dict) -> dict:
-    """Main agent node - decides what to do based on conversation state.
+def main_agent_node(state: dict) -> dict:
+    """Main agent - greets users, routes to specialists, and delivers final responses.
     
-    This is the orchestrator that:
-    1. Sees full conversation state (messages, search_results, cart)
-    2. Calls LLM with tools to decide next action
-    3. Returns response (with or without tool calls)
+    This agent has NO product knowledge and makes NO assumptions.
+    It:
+    1. Greets customers
+    2. Understands intent and routes to specialists
+    3. Receives results from specialists and delivers final response to user
     
-    The graph will route to tool_node if tool_calls exist, or END if not.
+    Returns routing instructions for the graph.
     """
     messages = state.get("messages", [])
-    conversation_history = state.get("conversation_history", [])[::-1]
     user_message = state.get("user_message", "")
+    turn_count = state.get("conversation_turn_count", 0)
+    agent_trace = state.get("agent_trace", [])
     search_results = state.get("search_results", [])
-    cart = state.get("cart", [])
-    primary_product = state.get("primary_product")
-    product_schema = state.get("product_schema")
-    trace_entry = "agent"
+    bot_response = state.get("bot_response")
 
-    logger.info(f"Agent processing. Messages: {len(messages)}, Results: {len(search_results)}, Cart: {len(cart)}, Primary: {bool(primary_product)}")
-
-    # Build LLM context with system prompt and state summary
-    system = SystemMessage(content=manager_prompt)
+    task_completed = state.get("task_completed", False)
     
-    context_parts: list[str] = []
-    if search_results:
-        summary = _summarise_results(search_results)
-        context_parts.append(f"Search Results Available:\n{summary}")
-    if cart:
-        cart_summary = _summarise_cart(cart)
-        context_parts.append(f"Current Cart:\n{cart_summary}")
-    if primary_product:
-        product_title = primary_product.get("title", "Unknown")
-        context_parts.append(f"Primary Product: {product_title}\n(Use query_product_field to answer questions about variants, specs, etc.)")
-    if product_schema:
-        schema_fields = ", ".join(product_schema.get("properties", {}).keys())
-        context_parts.append(f"Product Schema Fields: {schema_fields}")
-    if conversation_history:
-        context_parts.append(f"Conversation History:\n{conversation_history}")
-    
-    llm_messages: list = [system]
-    if context_parts:
-        context = SystemMessage(content="\n\n".join(context_parts))
-        llm_messages.append(context)
-    llm_messages.extend(messages)
+    logger.info(f"Main agent processing: {user_message} (turn {turn_count + 1}, task_completed: {task_completed}, trace: {agent_trace})")
 
-    # Invoke LLM with tools
+    # STOPPING CRITERIA 1: If task is completed by specialist, ALWAYS deliver and end
+    # This must be checked FIRST before any routing logic
+    if task_completed:
+        prior_specialist = agent_trace[-1] if agent_trace else "unknown"
+        logger.info(f"Task completed by {prior_specialist}, delivering final response")
+        
+        # Deliver the specialist's result
+        final_text = bot_response or ""
+        
+        # If no text, use a fallback
+        if not final_text:
+            final_text = "Done."
+        
+        # STOPPING CRITERIA 2: Always end turn after specialist completes
+        return {
+            "messages": [AIMessage(content=final_text)],
+            "current_agent": None,  # End turn
+            "bot_response": final_text,
+            "agent_trace": agent_trace + ["main_agent"],
+            "conversation_turn_count": turn_count + 1,
+            "task_completed": False,  # Reset for next turn
+            "tool_call_count": 0,  # Reset tool counter for next turn
+        }
+    
+    # Fresh request: route to appropriate specialist or respond directly
+    llm_messages = [AIMessage(content=MAIN_AGENT_PROMPT)]
+    llm_messages.extend(messages[-10:])  # Last 10 messages for context
+    
+    # Get routing decision from LLM
     llm = get_llm_model()
-    llm_with_tools = llm.bind_tools(AGENT_TOOLS)
-    response = llm_with_tools.invoke(llm_messages)
-
-    # Log tool calls
-    if response.tool_calls:
-        for tc in response.tool_calls:
-            logger.info(f"Agent called tool: {tc['name']}")
-
-    # IMPORTANT: return only the new message so the add_messages reducer can append
-    state_updates = {
-        "messages": [response],
-        "agent_trace": [trace_entry],
+    response = llm.invoke(llm_messages)
+    response_text = response.content.strip()
+    
+    logger.info(f"Main agent response: {response_text}")
+    
+    next_node = None
+    bot_response = response_text
+    
+    if "ROUTE:qa" in response_text:
+        next_node = "product_qa"
+        bot_response = None  # Product QA will handle it
+    elif "ROUTE:cart" in response_text:
+        next_node = "cart"
+        bot_response = None  # Cart will handle it
+    
+    # If no routing command, deliver response directly and end
+    if not next_node:
+        return {
+            "messages": [AIMessage(content=response_text)],
+            "current_agent": None,
+            "bot_response": response_text,
+            "agent_trace": agent_trace + ["main_agent"],
+            "conversation_turn_count": turn_count + 1,
+            "task_completed": False,
+            "tool_call_count": 0,
+        }
+    
+    # Route to specialist
+    return {
+        "messages": [],
+        "current_agent": next_node,
+        "bot_response": bot_response,
+        "agent_trace": agent_trace + ["main_agent"],  # Append, don't replace
+        "conversation_turn_count": turn_count + 1,
+        "task_completed": False,  # Task not yet completed
+        "tool_call_count": 0,  # Reset tool counter for new task
     }
-    
-    # Pass through product_schema and primary_product if they exist (for tool_node)
-    if product_schema:
-        state_updates["product_schema"] = product_schema
-    if primary_product:
-        state_updates["primary_product"] = primary_product
-    
-    return state_updates
-
-
-def _summarise_results(results: list[dict], max_items: int = 5) -> str:
-    """Create a brief text summary of search results for the LLM context."""
-    lines: list[str] = []
-    for i, p in enumerate(results[:max_items], 1):
-        title = p.get("title", "Unknown")
-        price_info = ""
-        variants = p.get("variants", [])
-        if variants:
-            prices = [v.get("price", "") for v in variants if v.get("price")]
-            if prices:
-                price_info = f" - from {prices[0]}"
-        lines.append(f"{i}. {title}{price_info}")
-    return "\n".join(lines) if lines else "(no results)"
-
-
-def _summarise_cart(cart: list[dict]) -> str:
-    """Create a brief text summary of cart contents for the LLM context."""
-    if not cart:
-        return "Empty"
-    lines: list[str] = []
-    for item in cart:
-        title = item.get("title", "Unknown")
-        qty = item.get("quantity", 1)
-        price = item.get("price", "0")
-        variant = item.get("variant_title", "")
-        variant_str = f" ({variant})" if variant else ""
-        lines.append(f"- {title}{variant_str} x{qty} @ {price}")
-    return "\n".join(lines)

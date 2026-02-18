@@ -16,6 +16,7 @@ from chat_engine.utils.cart import (
 def add_to_cart(
     cart: list[dict],
     product_id: str,
+    variant_id: str,
     title: str,
     variant_title: str,
     quantity: int,
@@ -40,6 +41,7 @@ def add_to_cart(
     """
     updated = add_item(list(cart), {
         "product_id": product_id,
+        "variant_id": variant_id,
         "title": title,
         "variant_title": variant_title,
         "quantity": quantity,
@@ -53,7 +55,7 @@ def add_to_cart(
 def remove_from_cart(
     cart: list[dict],
     product_id: str,
-    variant_title: str,
+    variant_id: str,
 ) -> dict:
     """Remove a product variant from the cart.
 
@@ -62,12 +64,12 @@ def remove_from_cart(
     Args:
         cart: Current cart list.
         product_id: Product identifier.
-        variant_title: Variant descriptor.
+        variant_id: Variant identifier.
 
     Returns:
         ``{"cart": [...updated...], "totals": {...}}``
     """
-    updated = remove_item(list(cart), product_id, variant_title)
+    updated = remove_item(list(cart), product_id, variant_id)
     return {"cart": updated, "totals": calculate_totals(updated)}
 
 
@@ -75,7 +77,7 @@ def remove_from_cart(
 def update_cart_quantity(
     cart: list[dict],
     product_id: str,
-    variant_title: str,
+    variant_id: str,
     new_quantity: int,
 ) -> dict:
     """Change the quantity of an existing cart item.
@@ -85,13 +87,13 @@ def update_cart_quantity(
     Args:
         cart: Current cart list.
         product_id: Product identifier.
-        variant_title: Variant descriptor.
+        variant_id: Variant identifier.
         new_quantity: New quantity.
 
     Returns:
         ``{"cart": [...updated...], "totals": {...}}``
     """
-    updated = update_quantity(list(cart), product_id, variant_title, new_quantity)
+    updated = update_quantity(list(cart), product_id, variant_id, new_quantity)
     return {"cart": updated, "totals": calculate_totals(updated)}
 
 

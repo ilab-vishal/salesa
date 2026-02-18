@@ -1,101 +1,75 @@
-"""LangGraph graph construction for Salesa.
+"""LangGraph construction for new 4-node architecture.
 
-This module builds the compiled LangGraph for the Salesa multi-agent system.
-The state definition lives in chat_engine.state to avoid circular imports.
+Clean separation:
+1. main_agent - greeter and router
+2. product_search - finds products, sets primary
+3. product_qa - answers questions about primary product
+4. cart - cart operations
 """
 
 from __future__ import annotations
 
 from langgraph.graph import StateGraph, START, END
 from chat_engine.state import AgentState
-from chat_engine.nodes.agent import agent_node
-from chat_engine.nodes.tools import tool_node
-from chat_engine.nodes import product_search_node, cart_node
-
-
-# ---------------------------------------------------------------------------
-# Graph construction  (nodes are imported lazily to avoid circular imports)
-# ---------------------------------------------------------------------------
+from chat_engine.nodes import(
+    main_agent_node,
+    product_qa_node,
+    cart_node,
+)
 
 def build_graph():
-    """Construct and compile the Salesa StateGraph using standard agent pattern.
+    """Build the agentic 3-node graph.
     
     Flow:
-    - START -> agent (LLM with tools)
-    - agent -> tool_node (if tool_calls) OR delegate to specialist OR END
-    - tool_node -> agent (loop back for next decision)
-    - product_search -> agent (return results)
-    - cart -> agent (return updated cart)
-    """
-
-    graph = StateGraph(AgentState)
-
-    # Add nodes
-    graph.add_node("agent", agent_node)
-    graph.add_node("tool_node", tool_node)
-    graph.add_node("product_search", product_search_node)
-    graph.add_node("cart", cart_node)
-
-    # Start at agent
-    graph.add_edge(START, "agent")
+    START → main_agent (coordinator)
+    main_agent → (product_qa | cart | END)
+    product_qa → main_agent (product expert with autonomous search)
+    cart → main_agent (cart operations)
     
-    # Agent decides: call tools, delegate to specialist, or end
+    product_qa autonomously uses search_products tool when needed.
+    """
+    
+    graph = StateGraph(AgentState)
+    
+    # Add all nodes
+    graph.add_node("main_agent", main_agent_node)
+    graph.add_node("product_qa", product_qa_node)
+    graph.add_node("cart", cart_node)
+    
+    # Start at main agent
+    graph.add_edge(START, "main_agent")
+    
+    # Main agent routes to specialists or ends
     graph.add_conditional_edges(
-        "agent", 
-        _route_agent,
+        "main_agent",
+        _route_main_agent,
         {
-            "tool_node": "tool_node",
-            "product_search": "product_search",
+            "product_qa": "product_qa",
             "cart": "cart",
             "__end__": END,
         }
     )
     
-    # Tool node always loops back to agent
-    graph.add_edge("tool_node", "agent")
+    # Specialists return to main_agent to deliver final response
+    graph.add_edge("product_qa", "main_agent")
+    graph.add_edge("cart", "main_agent")
     
-    # Specialists return to agent
-    graph.add_edge("product_search", "agent")
-    graph.add_edge("cart", "agent")
-
     return graph.compile()
 
 
-def _route_agent(state: AgentState) -> str:
-    """Route agent based on tool calls and delegation state.
-    
-    Standard LangGraph agent pattern:
-    1. If last message has tool_calls -> execute them in tool_node
-    2. If current_agent is set to specialist -> delegate to that specialist
-    3. Otherwise -> END (conversation turn complete)
-    
-    RECURSION GUARD: If we've already searched once this turn, block NEW search delegations.
-    
-    Returns: "tool_node", "product_search", "cart", or "__end__"
+def _route_main_agent(state: AgentState) -> str:
+    """Route based on main agent's decision.
+
+    Main agent sets 'current_agent' field to indicate routing.
+    If None → conversation is complete, deliver response and end.
+    If set → route to that specialist.
     """
-    messages = state.get("messages", [])
-    search_turn_count = state.get("search_turn_count", 0)
     current_agent = state.get("current_agent")
-    
-    # Check if we're in the middle of executing a delegation
-    if current_agent == "product_search":
-        return "product_search"
+
+    if current_agent == "product_qa":
+        return "product_qa"
     elif current_agent == "cart":
         return "cart"
-    
-    # Check if agent called tools
-    if messages:
-        last_message = messages[-1]
-        if hasattr(last_message, "tool_calls") and last_message.tool_calls:
-            # RECURSION GUARD: If we've already searched once, block delegate_to_product_search
-            if search_turn_count >= 1:
-                # Check if any tool call is delegate_to_product_search
-                for tc in last_message.tool_calls:
-                    if tc.get("name") == "delegate_to_product_search":
-                        # Block this - force END instead
-                        return "__end__"
-            # Allow other tools to execute
-            return "tool_node"
-    
-    # No tools, no delegation -> end conversation turn
-    return "__end__"
+    else:
+        # No routing needed, end turn
+        return "__end__"

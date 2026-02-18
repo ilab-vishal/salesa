@@ -19,7 +19,7 @@ from sqlalchemy import asc, desc
 
 from connections.sync_database_connection import get_sync_db_session
 from models import ChatMessage
-from chat_engine.langgraph_build_new import build_graph
+from chat_engine import build_graph
 
 from chat_engine.state import AgentState
 
@@ -96,6 +96,8 @@ class Workflow:
             "user_message": user_message,
             "search_turn_count": 0,
             "conversation_turn_count": 0,
+            "task_completed": False,  # Stopping criteria flag
+            "tool_call_count": 0,  # Tool usage counter for stopping criteria
         }
 
         # 5. Invoke the graph

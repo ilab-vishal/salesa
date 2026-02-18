@@ -76,6 +76,12 @@ class AgentState(TypedDict):
     conversation_turn_count: int
     """Total number of agent turns in this conversation (prevents infinite loops)."""
 
+    task_completed: bool
+    """Flag indicating if the current task has been completed by a specialist."""
+
+    tool_call_count: int
+    """Number of tool calls made in current turn (prevents excessive tool usage)."""
+
 
 # ---------------------------------------------------------------------------
 # Scoped state helpers

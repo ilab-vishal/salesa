@@ -11,29 +11,30 @@ from typing import Any
 def add_item(cart: list[dict], item: dict) -> list[dict]:
     """Add an item to the cart (or increase quantity if it already exists).
 
-    Identity is determined by ``(product_id, variant_title)``.
+    Identity is determined by ``(product_id, variant_id)``.
 
     Args:
         cart: Current cart list.
-        item: Dict with at least ``product_id``, ``title``,
+        item: Dict with at least ``product_id``, ``variant_id``, ``title``,
               ``variant_title``, ``quantity``, ``price``, ``currency``.
 
     Returns:
         Updated cart list.
     """
     pid = str(item.get("product_id", ""))
-    vtitle = item.get("variant_title", "")
+    vid = item.get("variant_id", "")
     qty = int(item.get("quantity", 1))
 
     for existing in cart:
-        if str(existing.get("product_id", "")) == pid and existing.get("variant_title", "") == vtitle:
+        if str(existing.get("product_id", "")) == pid and existing.get("variant_id", "") == vid:
             existing["quantity"] = existing.get("quantity", 0) + qty
             return cart
 
     cart.append({
         "product_id": pid,
+        "variant_id": vid,
         "title": item.get("title", ""),
-        "variant_title": vtitle,
+        "variant_title": item.get("variant_title", ""),
         "quantity": qty,
         "price": str(item.get("price", "0")),
         "currency": item.get("currency", ""),
@@ -42,7 +43,7 @@ def add_item(cart: list[dict], item: dict) -> list[dict]:
 
 
 def remove_item(
-    cart: list[dict], product_id: str, variant_title: str
+    cart: list[dict], product_id: str, variant_id: str
 ) -> list[dict]:
     """Remove the matching item from the cart.
 
@@ -52,14 +53,14 @@ def remove_item(
     return [
         item
         for item in cart
-        if not (str(item.get("product_id", "")) == pid and item.get("variant_title", "") == variant_title)
+        if not (str(item.get("product_id", "")) == pid and item.get("variant_id", "") == variant_id)
     ]
 
 
 def update_quantity(
     cart: list[dict],
     product_id: str,
-    variant_title: str,
+    variant_id: str,
     new_quantity: int,
 ) -> list[dict]:
     """Update the quantity of an existing cart item.
@@ -67,11 +68,11 @@ def update_quantity(
     If ``new_quantity <= 0`` the item is removed.
     """
     if new_quantity <= 0:
-        return remove_item(cart, product_id, variant_title)
+        return remove_item(cart, product_id, variant_id)
 
     pid = str(product_id)
     for item in cart:
-        if str(item.get("product_id", "")) == pid and item.get("variant_title", "") == variant_title:
+        if str(item.get("product_id", "")) == pid and item.get("variant_id", "") == variant_id:
             item["quantity"] = new_quantity
             return cart
     return cart

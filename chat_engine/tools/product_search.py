@@ -10,9 +10,13 @@ from langchain_core.tools import tool
 
 from connections.sync_elastic_connection import get_sync_elasticsearch_client
 from config import get_embedding_model
-from chat_engine.utils.product_search import iterative_hybrid_search, format_product
+from chat_engine.utils.product_search import format_product
+from chat_engine.utils.rrf_search import RRFProductSearch
 
 _SCHEMA_PATH = pathlib.Path(__file__).resolve().parents[2] / "schemas" / "product.json"
+
+import logging
+logger = logging.getLogger(__name__)
 
 
 @tool
@@ -29,30 +33,70 @@ def load_product_schema() -> dict:
 
 @tool
 def search_products(
-    rewritten_query: str,
+    user_message: str,
     catalog_index_name: str,
     description_index_name: str,
 ) -> dict:
-    """Perform iterative hybrid search (text + similarity + RRF).
+    """Perform hybrid search using RRFProductSearch (text + semantic + RRF).
 
     Args:
-        rewritten_query: A search-optimised query string.
+        user_message: A search query string.
         catalog_index_name: Elasticsearch product catalog index.
         description_index_name: Elasticsearch product description index.
 
     Returns:
-        ``{"results": [...ranked products...], "debug": [...iteration log...]}``
+        ``{"results": [...ranked products...], "debug": [...]}``
     """
+    logger.info(f"="*80)
+    logger.info(f"SEARCH_PRODUCTS TOOL CALLED")
+    logger.info(f"Query: '{user_message}'")
+    logger.info(f"Catalog Index: {catalog_index_name}")
+    logger.info(f"Description Index: {description_index_name}")
+    logger.info(f"="*80)
+    
     es = get_sync_elasticsearch_client()
     embedding_model = get_embedding_model()
+    
+    logger.info(f"Elasticsearch client: {es}")
+    logger.info(f"Embedding model: {embedding_model}")
 
-    return iterative_hybrid_search(
+    # Use the RRFProductSearch utility for hybrid search
+    searcher = RRFProductSearch(
         es_client=es,
+        embedding_model=embedding_model,
         catalog_index=catalog_index_name,
         description_index=description_index_name,
-        query_str=rewritten_query,
-        embedding_model=embedding_model,
     )
+    
+    logger.info(f"RRFProductSearch initialized, calling rrf_search...")
+
+    results = searcher.rrf_search(user_message)
+    
+    logger.info(f"RRF search returned {len(results)} results")
+    if results:
+        logger.info(f"Sample result titles: {[r.title for r in results[:3]]}")
+    else:
+        logger.warning(f"NO RESULTS RETURNED for query: '{user_message}'")
+
+    product_dicts = [r.metadata for r in results]
+    
+    logger.info(f"Converted to {len(product_dicts)} product dicts")
+    if product_dicts:
+        logger.info(f"First product: {product_dicts[0].get('title', 'NO TITLE')}")
+
+    debug_info = {
+        "strategy": "rrf_search",
+        "total_results": len(product_dicts),
+        "query": user_message,
+        "catalog_index": catalog_index_name,
+        "description_index": description_index_name,
+    }
+    
+    logger.info(f"="*80)
+    logger.info(f"SEARCH_PRODUCTS TOOL COMPLETE: {len(product_dicts)} results")
+    logger.info(f"="*80)
+    
+    return {"results": product_dicts, "debug": [debug_info]}
 
 
 @tool
